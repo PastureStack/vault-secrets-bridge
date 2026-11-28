@@ -5,6 +5,7 @@ package safety
 
 import (
 	"bytes"
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -184,7 +185,7 @@ func scanPublicContent(relative string, content []byte) []Finding {
 	// Exact legal and attribution artifacts may contain third-party contact
 	// addresses that cannot be edited without corrupting the preserved text.
 	// Private namespace tokens remain prohibited on every path.
-	if !legalPath && containsEmail(content) {
+	if !legalPath && containsPublicEmail(relative, content) {
 		findings = append(findings, Finding{Path: relative, Code: "email-address"})
 	}
 	if containsPEM(content) {
@@ -308,6 +309,100 @@ func containsEmail(content []byte) bool {
 		}
 	}
 	return false
+}
+
+// JSON ledgers contain package URLs whose version separator is not an email
+// address. Decode JSON before checking so escaped personal addresses are still
+// caught; recognize only the structured Ubuntu package identity field.
+func containsPublicEmail(relative string, content []byte) bool {
+	if !strings.HasSuffix(strings.ToLower(relative), ".json") {
+		return containsEmail(content)
+	}
+	var value any
+	if json.Unmarshal(content, &value) != nil {
+		return containsEmail(content)
+	}
+	var visit func(any) bool
+	visit = func(value any) bool {
+		switch value := value.(type) {
+		case map[string]any:
+			for key, child := range value {
+				if containsEmail([]byte(key)) {
+					return true
+				}
+				if text, ok := child.(string); ok && key == "purl" && isUbuntuPackageURL(text) {
+					continue
+				}
+				if visit(child) {
+					return true
+				}
+			}
+		case []any:
+			for _, child := range value {
+				if visit(child) {
+					return true
+				}
+			}
+		case string:
+			return containsEmail([]byte(value))
+		}
+		return false
+	}
+	return visit(value)
+}
+
+func isUbuntuPackageURL(value string) bool {
+	if !strings.HasPrefix(value, "pkg:deb/ubuntu/") || strings.Count(value, "@") != 1 {
+		return false
+	}
+	identity, query, ok := strings.Cut(strings.TrimPrefix(value, "pkg:deb/ubuntu/"), "?")
+	if !ok {
+		return false
+	}
+	name, version, ok := strings.Cut(identity, "@")
+	if !ok || name == "" || version == "" || version[0] < '0' || version[0] > '9' {
+		return false
+	}
+	// Package URLs percent-encode Debian's plus/epoch/tilde characters. Do not
+	// decode address separators or arbitrary characters into an exemption.
+	version = strings.NewReplacer("%2B", "+", "%2b", "+", "%3A", ":", "%3a", ":", "%7E", "~", "%7e", "~").Replace(version)
+	for _, char := range name {
+		if !(char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || strings.ContainsRune("+.-", char)) {
+			return false
+		}
+	}
+	for _, char := range version {
+		if !(char >= 'A' && char <= 'Z' || char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || strings.ContainsRune(".+:~_-", char)) {
+			return false
+		}
+	}
+	seen := map[string]bool{}
+	for _, part := range strings.Split(query, "&") {
+		key, item, ok := strings.Cut(part, "=")
+		if !ok || seen[key] || item == "" {
+			return false
+		}
+		seen[key] = true
+		switch key {
+		case "arch":
+			if item != "amd64" && item != "arm64" && item != "all" {
+				return false
+			}
+		case "distro":
+			if item != "ubuntu-26.04" {
+				return false
+			}
+		case "epoch":
+			for _, char := range item {
+				if char < '0' || char > '9' {
+					return false
+				}
+			}
+		default:
+			return false
+		}
+	}
+	return seen["arch"] && seen["distro"]
 }
 
 func emailLocalByte(value byte) bool {

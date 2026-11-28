@@ -27,6 +27,29 @@ func hasFinding(findings []Finding, path, code string) bool {
 	return false
 }
 
+func TestStructuredPackageURLIsNotAnEmailExemptionForOtherFields(t *testing.T) {
+	purl := "pkg:deb/ubuntu/rust-coreutils" + "@0.10.0-1ubuntu2~26.04.1?arch=amd64&distro=ubuntu-26.04"
+	if containsPublicEmail("ledger.json", []byte(`{"purl":"`+purl+`"}`)) {
+		t.Fatal("valid structured package identity treated as an email")
+	}
+	for _, content := range []string{
+		`{"purl":"` + purl + `","reason":"person` + `@example.invalid"}`,
+		`{"purl":"person` + `@example.invalid"}`,
+		`{"purl":"pkg:deb/ubuntu/a` + `@person` + `@example.invalid?arch=amd64&distro=ubuntu-26.04"}`,
+		`{"reason":"person\u0040example.invalid"}`,
+		`{"nested":[{"contact":"person` + `@example.invalid"}]}`,
+	} {
+		if !containsPublicEmail("ledger.json", []byte(content)) {
+			t.Fatal("personal address was not rejected")
+		}
+	}
+	for _, invalid := range []string{purl + "&contact=x", purl + "&arch=arm64", "pkg:deb/ubuntu/a" + "@1.0?epoch=x&arch=amd64&distro=ubuntu-26.04"} {
+		if isUbuntuPackageURL(invalid) {
+			t.Fatal("invalid or extended package identity accepted")
+		}
+	}
+}
+
 func TestScannerAllowsOnlyExplicitImportsAndOSSelectors(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, root, "allowed.go", "package sample\nimport \"strings\"\nvar _ = strings.TrimSpace\n")
