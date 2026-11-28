@@ -1,0 +1,29 @@
+# Official signed Ubuntu Resolute security inputs, checked 2026-11-28.
+# Installed packages only; never add packages, downgrade, or remove them.
+apt=3.2.1ubuntu0.1
+binutils=2.46-3ubuntu2.1
+binutils-common=2.46-3ubuntu2.1
+binutils-x86-64-linux-gnu=2.46-3ubuntu2.1
+libapt-pkg7.0=3.2.1ubuntu0.1
+libbinutils=2.46-3ubuntu2.1
+libbrotli1=1.2.0-3ubuntu0.1
+libc-bin=2.43-2ubuntu2.7
+libc-dev-bin=2.43-2ubuntu2.7
+libc-gconv-modules-extra=2.43-2ubuntu2.7
+libc6=2.43-2ubuntu2.7
+libc6-dev=2.43-2ubuntu2.7
+libctf-nobfd0=2.46-3ubuntu2.1
+libctf0=2.46-3ubuntu2.1
+libexpat1=2.7.4-1ubuntu0.3
+libgprofng0=2.46-3ubuntu2.1
+libgssapi-krb5-2=1.22.1-2ubuntu4.3
+libk5crypto3=1.22.1-2ubuntu4.3
+libkrb5-3=1.22.1-2ubuntu4.3
+libkrb5support0=1.22.1-2ubuntu4.3
+libpcre2-8-0=10.46-1ubuntu0.1
+libperl5.40=5.40.1-7ubuntu0.4
+libsframe3=2.46-3ubuntu2.1
+linux-libc-dev=7.0.0-44.44
+perl=5.40.1-7ubuntu0.4
+perl-base=5.40.1-7ubuntu0.4
+perl-modules-5.40=5.40.1-7ubuntu0.4
