@@ -35,6 +35,7 @@ jobs:
           set -euo pipefail
           test "$(go env GOVERSION)" = go1.27.4
           bash scripts/validate.sh
+          docker build --build-arg VERSION=0.1.4 --build-arg REVISION="$GITHUB_SHA" -f package/Dockerfile --target qualified_backports -t local/vault-secrets-bridge-backports .
           docker build --build-arg VERSION=0.1.4 --build-arg REVISION="$GITHUB_SHA" -f package/Dockerfile -t local/vault-secrets-bridge .
       - name: Retain the exact verified runtime
         shell: bash
@@ -60,6 +61,10 @@ jobs:
             docker save "$runtime" --output "$RUNNER_TEMP/$name.tar"
             docker run --rm -v "$cache:/root/.cache/trivy" -v "$RUNNER_TEMP/$name.tar:/image.tar:ro" -v "$PWD/dist/security-runtime:/evidence" "$scanner" image --skip-db-update --input /image.tar --scanners vuln,secret --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL --list-all-pkgs --format json --output "/evidence/$name-security.json"
             docker run --rm -v "$cache:/root/.cache/trivy" -v "$RUNNER_TEMP/$name.tar:/image.tar:ro" -v "$PWD/dist/security-runtime:/evidence" "$scanner" image --skip-db-update --input /image.tar --format cyclonedx --output "/evidence/$name-sbom.cdx.json"
+            docker save "local/$name-backports" --output "$RUNNER_TEMP/$name-backports.tar"
+            docker run --rm -v "$cache:/root/.cache/trivy" -v "$RUNNER_TEMP/$name-backports.tar:/image.tar:ro" -v "$PWD/dist/security-runtime:/evidence" "$scanner" image --skip-db-update --input /image.tar --format cyclonedx --output "/evidence/$name-backport-stage.cdx.json"
+            python3 -B .github/scripts/test-official-runtime-packages.py
+            python3 .github/scripts/verify-official-runtime-packages.py "dist/security-runtime/$name-backport-stage.cdx.json" "dist/security-runtime/$name-sbom.cdx.json" ubuntu-current-security.lock > dist/security-runtime/official-runtime-transition.json
             mkdir -p dist/security-runtime
             consumer_container=$(docker create "$runtime" /bin/true)
             if docker cp "$consumer_container:/usr/share/pasturestack/security/ubuntu-backports" dist/security-runtime/ubuntu-backports; then
@@ -83,9 +88,9 @@ jobs:
                 test "$(grep -Ec '^[0-9a-f]{64}  verify-consumer-evidence\.py$' SHA256SUMS)" -eq 1 && \
                 grep -E '^[0-9a-f]{64}  verify-consumer-evidence\.py$' SHA256SUMS | sha256sum --check -)
             python3 dist/security-runtime/bundle-tools/verify-consumer-evidence.py \
-                --evidence-dir dist/security-runtime/ubuntu-backports --sbom "dist/security-runtime/$name-sbom.cdx.json" \
+                --evidence-dir dist/security-runtime/ubuntu-backports --sbom "dist/security-runtime/$name-backport-stage.cdx.json" \
                 --bundle-checksums dist/security-runtime/bundle-tools/SHA256SUMS \
-                --expected-bundle-digest 'sha256:2742a3d429e4e14bc587f6dedc51ded4246cf90bbaedcd86c67d0885e32a6f2a' > dist/security-runtime/ubuntu-backports-validation.json
+                --expected-bundle-digest 'sha256:45d6b507b63a18459ae5cf76afd4d9731f8ef43b9c40e4c3dbb01899e1752b19' > dist/security-runtime/ubuntu-backports-validation.json
             docker run --rm -v "$cache:/root/.cache/trivy" -v "$RUNNER_TEMP/$name.tar:/image.tar:ro" -v "$PWD/dist/security-runtime:/evidence" "$scanner" image --skip-db-update --input /image.tar --scanners vuln,secret --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL --list-all-pkgs --vex /evidence/ubuntu-backports/openvex.json --format json --output "/evidence/$name-security-backports.json"
             python3 .github/scripts/enforce-runtime-vulnerabilities.py --repository PastureStack/vault-secrets-bridge < "dist/security-runtime/$name-security-backports.json"
             tar -cf dist/security-runtime/ubuntu-backports-evidence.tar -C dist/security-runtime ubuntu-backports ubuntu-backports-validation.json

@@ -20,7 +20,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
     -o /out/vault-secrets-bridge \
     ./cmd/vault-secrets-bridge
 
-FROM ubuntu:26.04@sha256:2260313b31c8c011cd2eebe728008efac1b3982be73eb71348ea2648d2c0e09b
+FROM ubuntu:26.04@sha256:2260313b31c8c011cd2eebe728008efac1b3982be73eb71348ea2648d2c0e09b AS qualified_backports
 RUN --mount=from=official_apt_security,source=/official,target=/tmp/pasturestack-official-apt,ro \
     set -eux; \
     dpkg -i /tmp/pasturestack-official-apt/libapt-pkg7.0.deb /tmp/pasturestack-official-apt/apt.deb; \
@@ -65,8 +65,7 @@ RUN set -eux; \
     && test "$(dpkg-query -W -f='${Version}' ca-certificates)" = '20260816ubuntu0.26.04.2' \
     && test ! -e /usr/share/ca-certificates/mozilla/emSign_ECC_Root_CA_-_G3.crt \
     && rm -f /opt/pasturestack-ca-certificates.deb \
-    && sh /usr/local/libexec/pasturestack/install-ubuntu-security-updates /licenses/ubuntu-security-packages.lock /etc/ssl/certs/ca-certificates.crt && \
-    UBUNTU_SECURITY_ARCHIVE=https://archive.ubuntu.com/ubuntu sh /usr/local/libexec/pasturestack/install-ubuntu-security-updates /licenses/ubuntu-current-security.lock /etc/ssl/certs/ca-certificates.crt \
+    && sh /usr/local/libexec/pasturestack/install-ubuntu-security-updates /licenses/ubuntu-security-packages.lock /etc/ssl/certs/ca-certificates.crt \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /out/vault-secrets-bridge /usr/local/bin/vault-secrets-bridge
@@ -86,6 +85,14 @@ RUN --mount=from=ubuntu_security_backports,source=/out,target=/opt/pasturestack/
     (cd "${evidence}" && sha256sum manifest.json qualification.json openvex.json source-inputs.lock.json install.json verify.json bundle-image.txt > SHA256SUMS); \
     dpkg-query -W -f='${binary:Package}\t${Version}\n' | LC_ALL=C sort > /usr/share/pasturestack/ubuntu-security-packages.tsv; \
     rm -f /var/cache/ldconfig/aux-cache
+
+FROM qualified_backports AS runtime
+RUN UBUNTU_SECURITY_ARCHIVE=https://archive.ubuntu.com/ubuntu \
+      sh /usr/local/libexec/pasturestack/install-ubuntu-security-updates \
+      /licenses/ubuntu-current-security.lock /etc/ssl/certs/ca-certificates.crt && \
+    test -z "$(dpkg --audit)" && \
+    dpkg-query -W -f='${binary:Package}\t${Version}\n' | LC_ALL=C sort > /usr/share/pasturestack/ubuntu-security-packages.tsv && \
+    apt-get clean && rm -rf /var/lib/apt/lists/*
 
 USER 65532:65532
 EXPOSE 8080
